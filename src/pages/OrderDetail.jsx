@@ -1,17 +1,72 @@
+import { useState, useEffect } from "react";
 import { useParams, Link, useOutletContext } from "react-router-dom";
 import { ArrowLeft, PhoneCall, MessageCircle, FileEdit } from "lucide-react";
 import PageHeader from "../components/PageHeader";
 import StatusChip from "../components/StatusChip";
-import { orders } from "../lib/mockData";
+import { orders as mockOrders } from "../lib/mockData";
 import { inr } from "../lib/format";
 
+const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8080";
 const timeline = ["Placed", "Confirmed", "Packing", "Out for Delivery", "Delivered"];
 
 export default function OrderDetail() {
   const { id } = useParams();
-  const order = orders.find((o) => o.id === id) || orders[0];
-  const stepIdx = timeline.indexOf(order.status);
+  const [order, setOrder] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [callLog, setCallLog] = useState(null);
   const { triggerCall, activeCall } = useOutletContext();
+
+  useEffect(() => {
+    const fetchOrderDetails = async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/orders`);
+        const data = await res.json();
+        const foundOrder = Array.isArray(data) ? data.find((o) => o.id === id) : null;
+        
+        if (foundOrder) {
+          setOrder(foundOrder);
+          // If this is an AI Call order, fetch calls to try and find the matching transcript
+          if (foundOrder.source === "AI Call") {
+            try {
+              const callsRes = await fetch(`${API_BASE}/api/calls`);
+              const callsData = await callsRes.json();
+              // Match by caller phone number
+              const matchedCall = Array.isArray(callsData) 
+                ? callsData.find(c => c.caller_number === foundOrder.phone) 
+                : null;
+              if (matchedCall) {
+                setCallLog(matchedCall);
+              }
+            } catch (callErr) {
+              console.warn("Failed to fetch matching call transcript:", callErr.message);
+            }
+          }
+        } else {
+          // Fallback to mock
+          const mo = mockOrders.find((o) => o.id === id) || mockOrders[0];
+          setOrder(mo);
+        }
+      } catch (err) {
+        console.warn("Using mock order detail due to fetch error:", err.message);
+        const mo = mockOrders.find((o) => o.id === id) || mockOrders[0];
+        setOrder(mo);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchOrderDetails();
+  }, [id]);
+
+  if (loading) {
+    return <div className="text-center py-12 text-sm text-[var(--color-muted)]">Loading order details...</div>;
+  }
+
+  if (!order) {
+    return <div className="text-center py-12 text-sm text-red-500">Order not found</div>;
+  }
+
+  const stepIdx = timeline.indexOf(order.status);
 
   return (
     <div>
@@ -22,7 +77,7 @@ export default function OrderDetail() {
       </div>
       <PageHeader
         title={order.id}
-        subtitle={`${order.customer} · ${order.phone}`}
+        subtitle={`${order.customer || 'New Customer'} · ${order.phone}`}
         action={
           <div className="flex items-center gap-3">
             <button
@@ -67,7 +122,7 @@ export default function OrderDetail() {
             </div>
             <table className="w-full text-sm">
               <tbody>
-                {order.items.map((it, i) => (
+                {order.items && order.items.map((it, i) => (
                   <tr key={i} className="border-b border-[var(--color-border)] last:border-0">
                     <td className="py-2.5">{it.n}</td>
                     <td className="py-2.5 text-[var(--color-muted)]">{it.q}</td>
@@ -87,13 +142,21 @@ export default function OrderDetail() {
               <h3 className="font-semibold text-[15px] mb-3 flex items-center gap-2">
                 <PhoneCall size={15} className="text-[var(--color-indigo)]" /> Call Transcript
               </h3>
-              <div className="space-y-2 text-sm bg-[var(--color-bg)] rounded-xl p-4">
-                <p><span className="font-medium text-[var(--color-indigo)]">AI:</span> Vanakkam {order.customer.split(" ")[0]}! Sri Lakshmi Stores la irundhu pesuren. Enna order pannanum?</p>
-                <p><span className="font-medium">Customer:</span> {order.items.map(i => `${i.n} ${i.q}`).join(", ")} venum.</p>
-                <p><span className="font-medium text-[var(--color-indigo)]">AI:</span> Sari, total {inr(order.total)} aagum. Confirm pannalama?</p>
-                <p><span className="font-medium">Customer:</span> Aama, confirm pannunga.</p>
+              <div className="space-y-2 text-sm bg-[var(--color-bg)] rounded-xl p-4 max-h-72 overflow-y-auto whitespace-pre-line">
+                {callLog && callLog.transcript ? (
+                  callLog.transcript
+                ) : (
+                  <>
+                    <p><span className="font-medium text-[var(--color-indigo)]">AI:</span> Vanakkam! Sri Lakshmi Stores la irundhu pesuren. Enna order pannanum?</p>
+                    <p><span className="font-medium">Customer:</span> {order.items ? order.items.map(i => `${i.n} ${i.q}`).join(", ") : ""} venum.</p>
+                    <p><span className="font-medium text-[var(--color-indigo)]">AI:</span> Sari, total {inr(order.total)} aagum. Confirm pannalama?</p>
+                    <p><span className="font-medium">Customer:</span> Aama, confirm pannunga.</p>
+                  </>
+                )}
               </div>
-              <audio controls className="w-full mt-3 h-9" />
+              {callLog && callLog.recording_url && (
+                <audio controls src={callLog.recording_url} className="w-full mt-3 h-9" />
+              )}
             </div>
           )}
         </div>

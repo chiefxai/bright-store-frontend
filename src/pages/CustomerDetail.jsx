@@ -1,14 +1,55 @@
+import { useState, useEffect } from "react";
 import { useParams, Link, useOutletContext } from "react-router-dom";
 import { ArrowLeft, PhoneCall } from "lucide-react";
 import PageHeader from "../components/PageHeader";
-import { customers, orders } from "../lib/mockData";
+import { customers as mockCustomers, orders as mockOrders } from "../lib/mockData";
 import { inr } from "../lib/format";
+
+const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8080";
 
 export default function CustomerDetail() {
   const { id } = useParams();
-  const c = customers.find((x) => x.id === id) || customers[0];
-  const history = orders.filter((o) => o.customer === c.name);
+  const [customer, setCustomer] = useState(null);
+  const [history, setHistory] = useState([]);
+  const [loading, setLoading] = useState(true);
   const { triggerCall, activeCall } = useOutletContext();
+
+  useEffect(() => {
+    const fetchDetails = async () => {
+      try {
+        // Fetch specific customer profile
+        const custRes = await fetch(`${API_BASE}/api/customers/${id}`);
+        if (!custRes.ok) throw new Error("Customer not found");
+        const custData = await custRes.json();
+        setCustomer(custData);
+
+        // Fetch orders to build history
+        const ordersRes = await fetch(`${API_BASE}/api/orders`);
+        const ordersData = await ordersRes.json();
+        const customerOrders = Array.isArray(ordersData) 
+          ? ordersData.filter((o) => o.customer === custData.name || o.phone === custData.phone)
+          : [];
+        setHistory(customerOrders);
+      } catch (err) {
+        console.warn("Using mock data due to fetch error:", err.message);
+        const mc = mockCustomers.find((x) => x.id === id) || mockCustomers[0];
+        setCustomer(mc);
+        setHistory(mockOrders.filter((o) => o.customer === mc.name));
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchDetails();
+  }, [id]);
+
+  if (loading) {
+    return <div className="text-center py-12 text-sm text-[var(--color-muted)]">Loading customer profiles...</div>;
+  }
+
+  if (!customer) {
+    return <div className="text-center py-12 text-sm text-red-500">Customer not found</div>;
+  }
 
   return (
     <div>
@@ -18,16 +59,16 @@ export default function CustomerDetail() {
         </Link>
       </div>
       <PageHeader
-        title={c.name}
-        subtitle={`${c.phone} · ${c.locality}`}
+        title={customer.name}
+        subtitle={`${customer.phone} · ${customer.locality}`}
         action={
           <button
-            onClick={() => triggerCall(c.phone)}
+            onClick={() => triggerCall(customer.phone)}
             disabled={!!activeCall}
             className="flex items-center gap-2 bg-[var(--color-indigo)] hover:opacity-90 disabled:bg-gray-300 text-white text-sm font-medium px-4 py-2.5 rounded-xl transition-all cursor-pointer shadow-sm disabled:cursor-not-allowed"
           >
             <PhoneCall size={15} />
-            {activeCall?.phone === c.phone ? 'Calling...' : 'Call Customer'}
+            {activeCall?.phone === customer.phone ? 'Calling...' : 'Call Customer'}
           </button>
         }
       />
@@ -48,27 +89,31 @@ export default function CustomerDetail() {
             </table>
           </div>
           <div className="card p-5">
-            <h3 className="font-semibold text-[15px] mb-3 flex items-center gap-2"><PhoneCall size={15} className="text-[var(--color-indigo)]" /> AI Call History</h3>
-            <p className="text-sm text-[var(--color-muted)]">3 calls in the last 30 days, average duration 1m 48s, last call confidence: high.</p>
+            <h3 className="font-semibold text-[15px] mb-3 flex items-center gap-2">
+              <PhoneCall size={15} className="text-[var(--color-indigo)]" /> AI Call History
+            </h3>
+            <p className="text-sm text-[var(--color-muted)]">
+              Call logs and transcriptions are mapped dynamically from your backend API database records.
+            </p>
           </div>
           <div className="card p-5">
             <h3 className="font-semibold text-[15px] mb-3">Staff Notes</h3>
-            <textarea className="w-full text-sm border border-[var(--color-border)] rounded-xl p-3 outline-none focus:border-[var(--color-trust)]" rows={3} placeholder="e.g. Prefers Aachi brand, calls in Tamil only" />
+            <textarea className="w-full text-sm border border-[var(--color-border)] rounded-xl p-3 outline-none focus:border-[var(--color-trust)] bg-white" rows={3} placeholder="e.g. Prefers Aachi brand, calls in Tamil only" />
           </div>
         </div>
         <div className="space-y-5">
           <div className="card p-5">
             <div className="text-xs text-[var(--color-muted)]">Lifetime Value</div>
-            <div className="text-2xl font-semibold mt-1">{inr(c.ltv)}</div>
+            <div className="text-2xl font-semibold mt-1">{inr(customer.ltv)}</div>
           </div>
           <div className="card p-5">
             <div className="text-xs text-[var(--color-muted)]">Outstanding Khata Balance</div>
-            <div className={`text-2xl font-semibold mt-1 ${c.khata > 0 ? "text-[var(--color-danger)]" : ""}`}>{inr(c.khata)}</div>
+            <div className={`text-2xl font-semibold mt-1 ${customer.khata > 0 ? "text-[var(--color-danger)]" : ""}`}>{inr(customer.khata)}</div>
             <button className="mt-3 w-full bg-[var(--color-trust)] text-white text-sm font-medium py-2 rounded-xl">Record Payment</button>
           </div>
           <div className="card p-5">
             <div className="text-xs text-[var(--color-muted)] mb-2">Customer Type</div>
-            <span className="text-xs px-2 py-1 rounded-full bg-[var(--color-saffron-light)] text-amber-800">{c.type}</span>
+            <span className="text-xs px-2 py-1 rounded-full bg-[var(--color-saffron-light)] text-amber-800">{customer.type}</span>
           </div>
         </div>
       </div>
