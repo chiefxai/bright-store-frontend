@@ -25,13 +25,15 @@ const nav = [
   { to: "/subscription", label: "Subscription", icon: CreditCard },
 ];
 
+const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8080";
+
 export default function AppShell() {
   const [activeCall, setActiveCall] = useState(null); // { phone, callSid, status: 'calling'|'active' }
 
   const triggerCall = async (phone) => {
     setActiveCall({ phone, status: 'calling' });
     try {
-      const res = await fetch("http://localhost:8080/api/twilio/call", {
+      const res = await fetch(`${API_BASE}/api/twilio/call`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ phoneNumber: phone })
@@ -56,7 +58,7 @@ export default function AppShell() {
     }
     setActiveCall(prev => prev ? { ...prev, status: 'hanging_up' } : null);
     try {
-      await fetch("http://localhost:8080/api/twilio/hangup", {
+      await fetch(`${API_BASE}/api/twilio/hangup`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ callSid: activeCall.callSid })
